@@ -35,7 +35,12 @@ def mu_monod(S, mumax, Ks):
     
     Bailey, J. E., & Ollis, D. F. (1986). Biochemical Engineering Fundamentals. McGraw-Hill.
     """
-    return mumax * S / (Ks + S)
+    S = max(0.0, S)
+    Ks = max(1e-9, Ks)
+    den = Ks + S
+    if den < 1e-9:
+        return 0.0
+    return max(0.0, mumax * S / den)
 
 def mu_sigmoidal(S, mumax, Ks, n):
     """
@@ -78,7 +83,19 @@ def mu_sigmoidal(S, mumax, Ks, n):
     
     Shuler, M. L., & Kargi, F. (2002). Bioprocess Engineering: Basic Concepts. Prentice Hall.
     """
-    return mumax * S**n / (Ks**n + S**n)
+    S = max(0.0, S)
+    Ks = max(1e-9, Ks)
+    n = max(1e-6, n)
+    try:
+        S_n = S ** n
+        Ks_n = Ks ** n
+        den = Ks_n + S_n
+        if den < 1e-9:
+            return 0.0
+        return max(0.0, mumax * S_n / den)
+    except OverflowError:
+        # Para exponentes muy grandes, la función se aproxima a un escalón.
+        return max(0.0, mumax if S > Ks else 0.0)
 
 def mu_completa(S, O2, P, mumax, Ks, KO, KP):
     """
@@ -126,7 +143,19 @@ def mu_completa(S, O2, P, mumax, Ks, KO, KP):
     
     Shuler, M. L., & Kargi, F. (2002). Bioprocess Engineering: Basic Concepts. Prentice Hall.
     """
-    return mumax * S / (Ks + S) * O2 / (KO + O2) * KP / (KP + P)
+    S = max(0.0, S)
+    O2 = max(0.0, O2)
+    P = max(0.0, P)
+    Ks = max(1e-9, Ks)
+    KO = max(1e-9, KO)
+    KP = max(1e-9, KP)
+
+    term_S = S / (Ks + S)
+    term_O2 = O2 / (KO + O2)
+    term_P = KP / (KP + P)
+
+    mu = mumax * term_S * term_O2 * term_P
+    return max(0.0, mu)
 
 def aiba(mumax, I, Ki, KiL):
     """
@@ -165,7 +194,13 @@ def aiba(mumax, I, Ki, KiL):
     
     Haldane, J. B. S. (1930). Enzymes. Longmans, Green and Co.
     """
-    return mumax * (I / (Ki + I + ((I**2) / KiL)))
+    I = max(0.0, I)
+    Ki = max(1e-9, Ki)
+    KiL = max(1e-9, KiL)
+    den = Ki + I + (I ** 2 / KiL)
+    if den < 1e-9:
+        return 0.0
+    return max(0.0, mumax * I / den)
 
 def mu_fermentacion(S, P, O2,
                            mumax_aerob, Ks_aerob, KO_aerob, # Params mu1 (aerobio)
@@ -248,32 +283,50 @@ def mu_fermentacion(S, P, O2,
     Journal of Biochemical and Microbiological Technology and Engineering, 1(4), 393-412.
     """
     # --- Asegurar valores no negativos y evitar divisiones por cero ---
-    S = max(1e-9, S)
+    S = max(0.0, S)
     P = max(0.0, P)
-    O2 = max(0.0, O2) # Permitir O2=0
+    O2 = max(0.0, O2)
+
+    Ks_aerob = max(1e-9, Ks_aerob)
+    KO_aerob = max(1e-9, KO_aerob)
+    Ks_anaerob = max(1e-9, Ks_anaerob)
+    KiS_anaerob = max(1e-9, KiS_anaerob)
+    KP_anaerob = max(1e-9, KP_anaerob)
+    n_p = max(1e-6, n_p)
+    KO_inhib_anaerob = max(1e-9, KO_inhib_anaerob)
 
     # --- Cálculo de mu1 (Componente Aeróbica) ---
     # Monod simple para Sustrato y Oxígeno (limitación)
-    term_S_aerob = S / (Ks_aerob + S) if (Ks_aerob + S) > 1e-9 else 0.0
-    term_O2_aerob = O2 / (KO_aerob + O2) if (KO_aerob + O2) > 1e-9 else 0.0 # Limitado por O2
+    den_S_aerob = Ks_aerob + S
+    term_S_aerob = S / den_S_aerob if den_S_aerob > 1e-9 else 0.0
+
+    den_O2_aerob = KO_aerob + O2
+    term_O2_aerob = O2 / den_O2_aerob if den_O2_aerob > 1e-9 else 0.0
+
     mu1 = mumax_aerob * term_S_aerob * term_O2_aerob
+    mu1 = max(0.0, mu1)
 
     # --- Cálculo de mu2 (Componente Anaeróbica / Fermentativa) ---
     # Término de sustrato con inhibición (Haldane)
-    denominador_S_anaerob = Ks_anaerob + S + (S**2 / KiS_anaerob) if KiS_anaerob > 1e-9 else Ks_anaerob + S
-    term_S_anaerob = S / denominador_S_anaerob if denominador_S_anaerob > 1e-9 else 0.0
+    den_S_anaerob = Ks_anaerob + S + (S ** 2 / KiS_anaerob)
+    term_S_anaerob = S / den_S_anaerob if den_S_anaerob > 1e-9 else 0.0
 
     # Término de inhibición por producto (Etanol)
-    term_P_anaerob = (1.0 - (P / KP_anaerob))**n_p if P < KP_anaerob and KP_anaerob > 1e-9 else 0.0
-    term_P_anaerob = max(0.0, term_P_anaerob)
+    term_P_base = max(0.0, 1.0 - (P / KP_anaerob))
+    term_P_anaerob = term_P_base ** n_p
 
     # Término de INHIBICIÓN por oxígeno (alta O2 inhibe mu2)
-    term_O2_inhib_anaerob = KO_inhib_anaerob / (KO_inhib_anaerob + O2) if (KO_inhib_anaerob + O2) > 1e-9 else 1.0 # Si O2=0 y KO_inhib=0, inhibición es nula. Si O2>0, ok.
+    den_O2_inhib = KO_inhib_anaerob + O2
+    term_O2_inhib_anaerob = (
+        KO_inhib_anaerob / den_O2_inhib
+        if den_O2_inhib > 1e-9 else 0.0
+    ) # Si O2=0 y KO_inhib=0, inhibición es nula. Si O2>0, ok.
     # Caso especial: si KO_inhib_anaerob es muy pequeño (cercano a 0), indica inhibición muy fuerte incluso a bajo O2.
     # La fórmula ya lo maneja: term_O2_inhib_anaerob -> 0 si O2 > 0.
     # Si O2=0, term_O2_inhib_anaerob -> 1 (sin inhibición por O2)
 
     mu2 = mumax_anaerob * term_S_anaerob * term_P_anaerob * term_O2_inhib_anaerob
+    mu2 = max(0.0, mu2)
 
     # --- Tasa de crecimiento total ---
     mu_total = mu1 + mu2
@@ -463,6 +516,7 @@ def mu_sigmoidal_rto(S, mumax, Ks, n):
     return ca.fmax(mu, 0.0)
 
 def mu_completa_rto(S, O2, P, mumax, Ks, KO, KP_gen):
+
     """
     CasADi-compatible complete model with multiple substrate limitation and product inhibition.
     

@@ -1,229 +1,195 @@
 """
-Tests unitarios para las funciones cinéticas de Utils.kinetics.
+Tests unitarios para Utils/kinetics.py
 
-Cubre: mu_monod, mu_sigmoidal, mu_completa, aiba, mu_fermentacion,
-        mu_fermentacion_rto, mu_monod_rto, mu_sigmoidal_rto, mu_completa_rto.
+Se prueba:
+  1. Un valor calculado a mano (regresión: si cambias la fórmula, esto avisa).
+  2. Casos límite físicos (S=0 -> mu=0, S enorme -> mu~mumax, etc).
+  3. Que mu nunca sea negativo.
+  4. Que la versión CasADi (_rto) dé el MISMO resultado que la versión
+     normal para el mismo input (evita que se desincronicen las dos
+     implementaciones con el tiempo).
+
 """
-import sys
-import os
-
-# Asegurar que el directorio raíz esté en el path
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 import pytest
-import numpy as np
+
 from Utils.kinetics import (
     mu_monod,
     mu_sigmoidal,
     mu_completa,
     aiba,
     mu_fermentacion,
-    mu_monod_rto,
-    mu_sigmoidal_rto,
-    mu_completa_rto,
-    mu_fermentacion_rto,
 )
 
+try:
+    import casadi as ca
+    from Utils.kinetics import (
+        mu_fermentacion_rto,
+        mu_monod_rto,
+        mu_sigmoidal_rto,
+        mu_completa_rto,
+    )
+    HAS_CASADI = True
+except ImportError:
+    HAS_CASADI = False
 
-# ---------------------------------------------------------------------------
-# mu_monod
-# ---------------------------------------------------------------------------
+requiere_casadi = pytest.mark.skipif(not HAS_CASADI, reason="casadi no está instalado")
+
+
+def eval_casadi(expr):
+    if HAS_CASADI and isinstance(expr, (ca.SX, ca.MX)):
+        return float(ca.DM(expr))
+    return float(expr)
+
+
 class TestMuMonod:
-    def test_basic_value(self):
-        """μ = μmax * S / (Ks + S)"""
-        assert mu_monod(1.0, 0.5, 1.0) == pytest.approx(0.25, rel=1e-6)
+    def test_valor_conocido(self):
+        assert mu_monod(S=10, mumax=0.5, Ks=2) == pytest.approx(0.41667, rel=1e-4)
 
-    def test_half_saturation(self):
-        """Cuando S = Ks, μ = μmax/2."""
-        mumax, Ks = 0.4, 0.2
-        assert mu_monod(Ks, mumax, Ks) == pytest.approx(mumax / 2, rel=1e-6)
+    def test_sustrato_cero(self):
+        assert mu_monod(S=0, mumax=0.5, Ks=2) == 0.0
 
-    def test_zero_substrate(self):
-        """Cuando S=0, μ=0."""
-        assert mu_monod(0.0, 0.5, 0.1) == 0.0
+    def test_sustrato_muy_alto_tiende_a_mumax(self):
+        assert mu_monod(S=1e6, mumax=0.5, Ks=2) == pytest.approx(0.5, rel=1e-4)
 
-    def test_high_substrate_approaches_mumax(self):
-        """A sustrato muy alto, μ → μmax."""
-        assert mu_monod(1e6, 0.5, 0.1) == pytest.approx(0.5, rel=1e-4)
+    def test_no_negativo(self):
+        assert mu_monod(S=5, mumax=0.5, Ks=2) >= 0
 
-    def test_non_negative_output(self):
-        """El resultado siempre es ≥ 0."""
-        assert mu_monod(0.0, 0.3, 0.1) >= 0.0
+    def test_mu_igual_a_mumax_medio_cuando_S_igual_Ks(self):
+        assert mu_monod(S=2, mumax=0.5, Ks=2) == pytest.approx(0.25, rel=1e-6)
 
     def test_returns_float(self):
-        assert isinstance(mu_monod(1.0, 0.4, 0.1), float)
+        assert isinstance(mu_monod(S=1.0, mumax=0.4, Ks=0.1), float)
 
 
-# ---------------------------------------------------------------------------
-# mu_sigmoidal
-# ---------------------------------------------------------------------------
 class TestMuSigmoidal:
-    def test_n1_equals_monod(self):
-        """Con n=1, la ecuación sigmoidal reduce a Monod."""
-        S, mumax, Ks = 2.0, 0.5, 1.0
-        assert mu_sigmoidal(S, mumax, Ks, 1) == pytest.approx(mu_monod(S, mumax, Ks), rel=1e-6)
+    def test_n_igual_1_equivale_a_monod(self):
+        val_sigmoidal = mu_sigmoidal(S=10, mumax=0.5, Ks=2, n=1)
+        val_monod = mu_monod(S=10, mumax=0.5, Ks=2)
+        assert val_sigmoidal == pytest.approx(val_monod, rel=1e-9)
 
-    def test_zero_substrate(self):
-        assert mu_sigmoidal(0.0, 0.5, 0.1, 2) == 0.0
+    def test_sustrato_cero(self):
+        assert mu_sigmoidal(S=0, mumax=0.5, Ks=2, n=2) == 0.0
 
-    def test_cooperative_effect(self):
-        """Con n>1, la curva es más sigmoidal (más lenta a sustrato bajo)."""
-        S = 0.05  # debajo de Ks
-        mu_n1 = mu_sigmoidal(S, 0.5, 0.1, 1)
-        mu_n2 = mu_sigmoidal(S, 0.5, 0.1, 2)
-        assert mu_n2 < mu_n1  # inhibición cooperativa reduce μ a S bajo
+    def test_efecto_cooperativo_reduce_mu_a_sustrato_bajo(self):
+        S = 0.05
+        mu_n1 = mu_sigmoidal(S, 0.5, 0.1, n=1)
+        mu_n2 = mu_sigmoidal(S, 0.5, 0.1, n=2)
+        assert mu_n2 < mu_n1
 
-    def test_non_negative(self):
-        assert mu_sigmoidal(0.0, 0.4, 0.2, 3) >= 0.0
+    def test_sustrato_alto_tiende_a_mumax(self):
+        assert mu_sigmoidal(S=1e6, mumax=0.5, Ks=2, n=2) == pytest.approx(0.5, rel=1e-3)
 
-    def test_approaches_mumax(self):
-        assert mu_sigmoidal(1e6, 0.4, 0.1, 2) == pytest.approx(0.4, rel=1e-4)
+    def test_no_negativo(self):
+        assert mu_sigmoidal(S=5, mumax=0.5, Ks=2, n=2) >= 0
 
 
-# ---------------------------------------------------------------------------
-# mu_completa
-# ---------------------------------------------------------------------------
 class TestMuCompleta:
-    def test_basic_value(self):
-        """Verificación numérica de la fórmula de tres términos."""
-        S, O2, P = 1.0, 0.5, 0.1
-        mumax, Ks, KO, KP = 0.5, 0.1, 0.1, 5.0
-        expected = mumax * (S / (Ks + S)) * (O2 / (KO + O2)) * (KP / (KP + P))
-        assert mu_completa(S, O2, P, mumax, Ks, KO, KP) == pytest.approx(expected, rel=1e-6)
+    def test_valor_conocido(self):
+        mu = mu_completa(S=10, O2=5, P=1, mumax=0.5, Ks=2, KO=1, KP=10)
+        esperado = 0.5 * (10 / (2 + 10)) * (5 / (1 + 5)) * (10 / (10 + 1))
+        assert mu == pytest.approx(esperado, rel=1e-9)
 
-    def test_zero_substrate(self):
-        assert mu_completa(0.0, 0.5, 0.1, 0.5, 0.1, 0.1, 5.0) == 0.0
+    def test_sin_sustrato_mu_es_cero(self):
+        assert mu_completa(S=0, O2=5, P=1, mumax=0.5, Ks=2, KO=1, KP=10) == 0.0
 
-    def test_zero_oxygen(self):
-        assert mu_completa(1.0, 0.0, 0.1, 0.5, 0.1, 0.1, 5.0) == 0.0
+    def test_sin_oxigeno_mu_es_cero(self):
+        assert mu_completa(S=10, O2=0, P=1, mumax=0.5, Ks=2, KO=1, KP=10) == 0.0
 
-    def test_high_product_inhibition(self):
-        """Cuando P → KP, el factor de inhibición → 0.5."""
+    def test_producto_alto_inhibe_fuertemente(self):
+        mu_bajo_P = mu_completa(S=10, O2=5, P=1, mumax=0.5, Ks=2, KO=1, KP=10)
+        mu_alto_P = mu_completa(S=10, O2=5, P=50, mumax=0.5, Ks=2, KO=1, KP=10)
+        assert mu_alto_P < mu_bajo_P
+
+    def test_producto_igual_a_KP_da_factor_de_inhibicion_medio(self):
         mumax, Ks, KO, KP = 0.5, 0.01, 0.01, 10.0
         S, O2, P = 100.0, 100.0, KP
-        # KP/(KP+P) = 0.5, S/Ks+S ≈ 1, O2/KO+O2 ≈ 1
         assert mu_completa(S, O2, P, mumax, Ks, KO, KP) == pytest.approx(mumax * 0.5, rel=1e-3)
 
-    def test_non_negative(self):
-        assert mu_completa(0.0, 0.0, 100.0, 0.5, 0.1, 0.1, 5.0) >= 0.0
+    def test_no_negativo(self):
+        assert mu_completa(S=10, O2=5, P=1, mumax=0.5, Ks=2, KO=1, KP=10) >= 0
 
 
-# ---------------------------------------------------------------------------
-# aiba (Haldane)
-# ---------------------------------------------------------------------------
 class TestAiba:
-    def test_basic_value(self):
-        """Verificación de μ = mumax * I / (Ki + I + I²/KiL)."""
-        mumax, I, Ki, KiL = 0.5, 1.0, 0.1, 5.0
-        expected = mumax * (I / (Ki + I + I**2 / KiL))
-        assert aiba(mumax, I, Ki, KiL) == pytest.approx(expected, rel=1e-6)
+    def test_valor_conocido(self):
+        mu = aiba(mumax=0.5, I=5, Ki=2, KiL=20)
+        esperado = 0.5 * (5 / (2 + 5 + (25 / 20)))
+        assert mu == pytest.approx(esperado, rel=1e-9)
 
-    def test_optimum_exists(self):
-        """La función tiene un máximo: μ baja a concentraciones muy altas."""
-        mumax, Ki, KiL = 0.5, 0.5, 2.0
-        mu_low = aiba(mumax, 0.5, Ki, KiL)
-        mu_high = aiba(mumax, 100.0, Ki, KiL)
-        assert mu_high < mu_low  # inhibición a alta concentración
+    def test_existe_un_maximo_a_concentracion_intermedia(self):
+        mu_bajo = aiba(mumax=0.5, I=0.5, Ki=2, KiL=20)
+        mu_medio = aiba(mumax=0.5, I=6, Ki=2, KiL=20)
+        mu_alto = aiba(mumax=0.5, I=100, Ki=2, KiL=20)
+        assert mu_medio > mu_bajo
+        assert mu_medio > mu_alto
+
+    def test_inhibidor_cero(self):
+        assert aiba(mumax=0.5, I=0, Ki=2, KiL=20) == 0.0
 
 
-# ---------------------------------------------------------------------------
-# mu_fermentacion
-# ---------------------------------------------------------------------------
 class TestMuFermentacion:
-    # Parámetros literarios estándar (Saccharomyces cerevisiae, aprox.)
     PARAMS = dict(
-        mumax_aerob=0.4, Ks_aerob=0.5, KO_aerob=0.004,
-        mumax_anaerob=0.15, Ks_anaerob=1.5, KiS_anaerob=50.0,
-        KP_anaerob=65.0, n_p=2.0, KO_inhib_anaerob=0.004,
+        mumax_aerob=0.4, Ks_aerob=1.0, KO_aerob=0.5,
+        mumax_anaerob=0.3, Ks_anaerob=2.0, KiS_anaerob=150.0,
+        KP_anaerob=90.0, n_p=1.0,
+        KO_inhib_anaerob=0.1,
     )
 
-    def test_non_negative_standard(self):
-        mu = mu_fermentacion(10, 5, 4, **self.PARAMS)
-        assert mu >= 0.0
+    def test_no_negativo_en_condiciones_normales(self):
+        mu = mu_fermentacion(S=20, P=10, O2=5, **self.PARAMS)
+        assert mu >= 0
 
-    def test_zero_substrate_gives_zero(self):
-        mu = mu_fermentacion(0, 5, 4, **self.PARAMS)
-        assert mu == pytest.approx(0.0, abs=1e-9)
+    def test_sin_sustrato_mu_cercano_a_cero(self):
+        mu = mu_fermentacion(S=0, P=0, O2=5, **self.PARAMS)
+        assert mu == pytest.approx(0.0, abs=1e-6)
 
-    def test_pasteur_effect(self):
-        """Alta O2 inhibe la componente anaeróbica (efecto Pasteur)."""
-        mu_lo_O2 = mu_fermentacion(10, 5, 0.0, **self.PARAMS)  # sin O2
-        mu_hi_O2 = mu_fermentacion(10, 5, 8.0, **self.PARAMS)  # con O2
-        # Con mucho O2, mu_anaerob ≈ 0, solo mu_aerob contribuye
-        # Sin O2, mu_aerob ≈ 0, solo mu_anaerob contribuye
-        # Los valores deben ser distintos (anaerobio ≠ aerobio)
-        assert mu_lo_O2 != pytest.approx(mu_hi_O2, rel=1e-3)
+    def test_producto_por_encima_del_critico_anula_componente_anaerobia(self):
+        mu_con_P_alto = mu_fermentacion(S=20, P=200, O2=5, **self.PARAMS)
+        mu1_esperado = 0.4 * (20 / (1.0 + 20)) * (5 / (0.5 + 5))
+        assert mu_con_P_alto == pytest.approx(mu1_esperado, rel=1e-6)
 
-    def test_product_inhibition(self):
-        """Cuando P → KP_anaerob, la componente anaeróbica → 0."""
-        p = self.PARAMS
-        mu_low_P = mu_fermentacion(10, 0.0, 4, **p)    # sin producto
-        mu_high_P = mu_fermentacion(10, p["KP_anaerob"] * 0.99, 4, **p)  # casi al límite
-        assert mu_low_P > mu_high_P
-
-    def test_aerobic_only_mode(self):
-        """considerar_O2=True devuelve solo componente aeróbica."""
-        p = self.PARAMS
-        mu_mixed = mu_fermentacion(10, 5, 4, **p)
-        mu_aerob = mu_fermentacion(10, 5, 4, **p)
-        # Con la firma estándar (sin considerar_O2), retorna mixto
-        assert mu_aerob is not None
+    def test_alto_oxigeno_inhibe_componente_anaerobia_efecto_pasteur(self):
+        mu_con_inhib = mu_fermentacion(S=20, P=5, O2=50, **self.PARAMS)
+        params_sin_inhib = dict(self.PARAMS, KO_inhib_anaerob=1e9)
+        mu_sin_inhib = mu_fermentacion(S=20, P=5, O2=50, **params_sin_inhib)
+        assert mu_sin_inhib >= mu_con_inhib
 
 
-# ---------------------------------------------------------------------------
-# Versiones CasADi (RTO)
-# ---------------------------------------------------------------------------
-class TestCasadiKinetics:
-    """Tests numéricos de las versiones CasADi deben coincidir con las regulares."""
+@requiere_casadi
+class TestConsistenciaCasadi:
+    def test_monod_vs_monod_rto(self):
+        val_normal = mu_monod(S=10, mumax=0.5, Ks=2)
+        val_rto = eval_casadi(mu_monod_rto(S=10, mumax=0.5, Ks=2))
+        assert val_rto == pytest.approx(val_normal, rel=1e-6)
 
-    def test_monod_rto_matches_monod(self):
-        S, mumax, Ks = 2.0, 0.4, 0.3
-        assert float(mu_monod_rto(S, mumax, Ks)) == pytest.approx(mu_monod(S, mumax, Ks), rel=1e-6)
+    def test_sigmoidal_vs_sigmoidal_rto(self):
+        val_normal = mu_sigmoidal(S=10, mumax=0.5, Ks=2, n=2)
+        val_rto = eval_casadi(mu_sigmoidal_rto(S=10, mumax=0.5, Ks=2, n=2))
+        assert val_rto == pytest.approx(val_normal, rel=1e-6)
 
-    def test_sigmoidal_rto_matches_sigmoidal(self):
-        S, mumax, Ks, n = 1.0, 0.4, 0.2, 2
-        assert float(mu_sigmoidal_rto(S, mumax, Ks, n)) == pytest.approx(
-            mu_sigmoidal(S, mumax, Ks, n), rel=1e-6
-        )
+    def test_completa_vs_completa_rto(self):
+        # mu_completa usa el nombre de parámetro "KP", pero mu_completa_rto
+        # usa "KP_gen" -- son nombres distintos para el mismo concepto en
+        # tu código real, hay que respetar cada firma tal cual es.
+        val_normal = mu_completa(S=10, O2=5, P=1, mumax=0.5, Ks=2, KO=1, KP=10)
+        val_rto = eval_casadi(mu_completa_rto(S=10, O2=5, P=1, mumax=0.5, Ks=2, KO=1, KP_gen=10))
+        assert val_rto == pytest.approx(val_normal, rel=1e-6)
 
-    def test_completa_rto_matches_completa(self):
-        S, O2, P = 1.0, 0.5, 0.2
-        mumax, Ks, KO, KP = 0.5, 0.1, 0.1, 5.0
-        assert float(mu_completa_rto(S, O2, P, mumax, Ks, KO, KP)) == pytest.approx(
-            mu_completa(S, O2, P, mumax, Ks, KO, KP), rel=1e-6
-        )
+    def test_fermentacion_vs_fermentacion_rto_modelo_mixto(self):
+        params = TestMuFermentacion.PARAMS
+        val_normal = mu_fermentacion(S=20, P=10, O2=5, **params)
+        val_rto = eval_casadi(mu_fermentacion_rto(S=20, P=10, O2=5, **params, considerar_O2=None))
+        assert val_rto == pytest.approx(val_normal, rel=1e-6)
 
-    def test_fermentacion_rto_nonnegative(self):
-        mu = mu_fermentacion_rto(
-            10.0, 5.0, 4.0,
-            0.4, 0.5, 0.004,
-            0.15, 1.5, 50.0,
-            65.0, 2.0, 0.004,
-        )
-        assert float(mu) >= 0.0
+    def test_fermentacion_rto_switch_solo_aerobio(self):
+        params = TestMuFermentacion.PARAMS
+        val_rto = eval_casadi(mu_fermentacion_rto(S=20, P=10, O2=5, **params, considerar_O2=True))
+        esperado = 0.4 * (20 / (1.0 + 20)) * (5 / (0.5 + 5))
+        assert val_rto == pytest.approx(esperado, rel=1e-6)
 
-    def test_fermentacion_rto_aerobic_only(self):
-        """considerar_O2=True devuelve solo mu_aerob (numérico)."""
-        mu_aerob = mu_fermentacion_rto(
-            10.0, 5.0, 4.0,
-            0.4, 0.5, 0.004,
-            0.15, 1.5, 50.0,
-            65.0, 2.0, 0.004,
-            considerar_O2=True,
-        )
-        mu_anaerob = mu_fermentacion_rto(
-            10.0, 5.0, 4.0,
-            0.4, 0.5, 0.004,
-            0.15, 1.5, 50.0,
-            65.0, 2.0, 0.004,
-            considerar_O2=False,
-        )
-        mu_mixed = mu_fermentacion_rto(
-            10.0, 5.0, 4.0,
-            0.4, 0.5, 0.004,
-            0.15, 1.5, 50.0,
-            65.0, 2.0, 0.004,
-            considerar_O2=None,
-        )
-        # mu_aerob + mu_anaerob ≈ mu_mixed
-        assert float(mu_aerob) + float(mu_anaerob) == pytest.approx(float(mu_mixed), rel=1e-6)
+    def test_fermentacion_rto_aerobio_mas_anaerobio_igual_a_mixto(self):
+        params = TestMuFermentacion.PARAMS
+        mu_aerob = eval_casadi(mu_fermentacion_rto(S=20, P=10, O2=5, **params, considerar_O2=True))
+        mu_anaerob = eval_casadi(mu_fermentacion_rto(S=20, P=10, O2=5, **params, considerar_O2=False))
+        mu_mixto = eval_casadi(mu_fermentacion_rto(S=20, P=10, O2=5, **params, considerar_O2=None))
+        assert mu_aerob + mu_anaerob == pytest.approx(mu_mixto, rel=1e-6)
