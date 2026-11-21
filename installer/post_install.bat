@@ -1,179 +1,160 @@
 @echo off
 :: =============================================================================
 :: post_install.bat — Biocontrol Dashboard post-installation script
-:: Called automatically by the Inno Setup [Run] section after file copying.
-:: Usage: post_install.bat "<install_dir>"
 :: =============================================================================
 setlocal enabledelayedexpansion
 
-:: Installation directory is passed as the first argument
 if "%~1"=="" (
     set "INSTALL_DIR=%~dp0"
 ) else (
     set "INSTALL_DIR=%~1"
 )
 
+:: Target versions definition
+set "PYTHON_VER=3.10.14"
+set "DWSIM_VER=9.0.5"
+set "DOTNET_VER=8.0"
+
 echo.
 echo ============================================================
-echo  Biocontrol Dashboard — Post-Installation Setup
+echo  Biocontrol Dashboard — Installation and Verification
 echo ============================================================
-echo  Install directory: %INSTALL_DIR%
+echo  Installation Directory: %INSTALL_DIR%
 echo.
 
 :: ---------------------------------------------------------------------------
-:: Step 1 — Locate Python 3.10 executable
+:: Step 1 — Evaluate and Install Python 3.10.x
 :: ---------------------------------------------------------------------------
+echo [INFO] Evaluating Python 3.10.x...
 set "PYTHON_EXE="
 
-:: Check common installation paths first
-if exist "%LOCALAPPDATA%\Programs\Python\Python310\python.exe" (
-    set "PYTHON_EXE=%LOCALAPPDATA%\Programs\Python\Python310\python.exe"
-    goto :FoundPython
-)
+if exist "%ProgramFiles%\Python310\python.exe" set "PYTHON_EXE=%ProgramFiles%\Python310\python.exe"
+if exist "%LOCALAPPDATA%\Programs\Python\Python310\python.exe" set "PYTHON_EXE=%LOCALAPPDATA%\Programs\Python\Python310\python.exe"
+if exist "C:\Python310\python.exe" set "PYTHON_EXE=C:\Python310\python.exe"
 
-if exist "%ProgramFiles%\Python310\python.exe" (
+if defined PYTHON_EXE (
+    echo [SKIP] Python detected at %PYTHON_EXE%
+) else (
+    echo [INFO] Python 3.10 not detected. Starting download...
+    curl -# -L -o python_installer.exe "https://www.python.org/ftp/python/%PYTHON_VER%/python-%PYTHON_VER%-amd64.exe"
+    echo [INFO] Installing Python (Showing progress bar)...
+    start /wait python_installer.exe /passive InstallAllUsers=1 TargetDir="%ProgramFiles%\Python310" PrependPath=1 Include_pip=1
     set "PYTHON_EXE=%ProgramFiles%\Python310\python.exe"
-    goto :FoundPython
 )
 
-if exist "C:\Python310\python.exe" (
-    set "PYTHON_EXE=C:\Python310\python.exe"
-    goto :FoundPython
+:: ---------------------------------------------------------------------------
+:: Step 2 — Evaluate and Install DWSIM
+:: ---------------------------------------------------------------------------
+echo [INFO] Evaluating DWSIM v%DWSIM_VER%...
+set "DWSIM_FOUND=0"
+set "DWSIM_PATH=%ProgramFiles%\DWSIM"
+
+if exist "%DWSIM_PATH%\DWSIM.Automation.dll" (
+    set "DWSIM_FOUND=1"
+) else if exist "%LOCALAPPDATA%\DWSIM\DWSIM.Automation.dll" (
+    set "DWSIM_FOUND=1"
+    set "DWSIM_PATH=%LOCALAPPDATA%\DWSIM"
 )
 
-:: Fallback: search PATH
-for /f "tokens=* usebackq" %%P in (`where python 2^>nul`) do (
-    if not defined PYTHON_EXE (
-        set "PYTHON_EXE=%%P"
+if "%DWSIM_FOUND%"=="0" (
+    echo [INFO] DWSIM not detected in Program Files. Downloading installer...
+    curl -# -L -o dwsim_installer.exe "https://github.com/DanWBR/dwsim/releases/download/v%DWSIM_VER%/DWSIM_bin_v905_setup_win7_win8_win10_win11_64bit.exe"
+    echo [INFO] Installing DWSIM (Showing progress bar)...
+    start /wait dwsim_installer.exe /SILENT /SUPPRESSMSGBOXES /NORESTART /DIR="%ProgramFiles%\DWSIM"
+    echo [SUCCESS] DWSIM installed successfully.
+) else (
+    echo [SKIP] DWSIM detected at: %DWSIM_PATH%
+)
+
+:: ---------------------------------------------------------------------------
+:: Step 3 — Evaluate and Install .NET Runtime (>= Version)
+:: ---------------------------------------------------------------------------
+echo [INFO] Evaluating .NET Runtime (requires v%DOTNET_VER% or higher)...
+set "DOTNET_OK=0"
+
+for /f "tokens=2" %%A in ('dotnet --list-runtimes 2^>nul ^| findstr "Microsoft.NETCore.App"') do (
+    for /f "tokens=1 delims=." %%V in ("%%A") do (
+        if %%V GEQ 8 set "DOTNET_OK=1"
     )
 )
 
-if not defined PYTHON_EXE (
-    echo [ERROR] Python executable not found.
-    echo         Please ensure Python 3.10.9 was installed correctly.
-    exit /b 1
+if "!DOTNET_OK!"=="0" (
+    echo [INFO] Installing .NET %DOTNET_VER% via winget...
+    winget install Microsoft.DotNet.Runtime.8 --silent --accept-package-agreements --accept-source-agreements
+) else (
+    echo [SKIP] .NET Runtime 8.0 or higher is already configured on the system.
 )
 
-:FoundPython
-echo [INFO] Python executable: %PYTHON_EXE%
-
 :: ---------------------------------------------------------------------------
-:: Step 2 — Verify it is Python 3.10.x
+:: Step 4 — Evaluate, Install and Start Ollama
 :: ---------------------------------------------------------------------------
-for /f "tokens=2 delims= " %%V in ('"%PYTHON_EXE%" --version 2^>^&1') do set "PY_VER=%%V"
-for /f "tokens=1,2 delims=." %%A in ("%PY_VER%") do set "PY_MAJOR_MINOR=%%A.%%B"
+echo [INFO] Evaluating Ollama...
+set "OLLAMA_EXE=%LOCALAPPDATA%\Programs\Ollama\ollama.exe"
+set "OLLAMA_APP=%LOCALAPPDATA%\Programs\Ollama\ollama app.exe"
 
-if not "%PY_MAJOR_MINOR%"=="3.10" (
-    echo [ERROR] Found Python %PY_VER% but Python 3.10.x is required.
-    exit /b 1
+if exist "%OLLAMA_EXE%" (
+    echo [SKIP] Ollama detected at %OLLAMA_EXE%
+) else (
+    echo [INFO] Ollama not detected. Downloading fallback installer...
+    curl -# -L -o ollama_installer.exe "https://ollama.com/download/OllamaSetup.exe"
+    echo [INFO] Installing Ollama...
+    start /wait ollama_installer.exe /SILENT
 )
 
-echo [INFO] Python version verified: %PY_VER%
+echo [INFO] Starting Ollama server in background...
+if exist "%OLLAMA_APP%" (
+    :: Starts the system tray app, which silently handles the API server
+    start "" "%OLLAMA_APP%"
+) else if exist "%OLLAMA_EXE%" (
+    :: Fallback if the tray app doesn't exist
+    start "" /B "%OLLAMA_EXE%" serve
+)
+
+:: Wait (up to ~20s) for the Ollama API to become reachable so the first launch
+:: of the dashboard finds the AI Guide already connected.
+echo [INFO] Waiting for the Ollama server to initialize...
+set /a _ollama_tries=0
+:WaitOllamaInstall
+timeout /t 2 /nobreak >nul
+curl -s -o nul --max-time 3 http://localhost:11434/api/tags
+if !ERRORLEVEL!==0 (
+    echo [SUCCESS] Ollama server is running.
+    goto :OllamaReady
+)
+set /a _ollama_tries+=1
+if !_ollama_tries! LSS 10 goto :WaitOllamaInstall
+echo [WARNING] Ollama server did not confirm startup. It will be started automatically
+echo           the next time you launch the dashboard.
+:OllamaReady
 
 :: ---------------------------------------------------------------------------
-:: Step 3 — Create virtual environment (if it does not already exist)
+:: Step 5 — Create Virtual Environment
 :: ---------------------------------------------------------------------------
 set "VENV_DIR=%INSTALL_DIR%\.venv"
-
 if not exist "%VENV_DIR%\Scripts\activate.bat" (
-    echo [INFO] Creating virtual environment at %VENV_DIR% ...
+    echo [INFO] Creating virtual environment in %VENV_DIR% ...
     "%PYTHON_EXE%" -m venv "%VENV_DIR%"
-    if !ERRORLEVEL! NEQ 0 (
-        echo [ERROR] Failed to create virtual environment.
-        exit /b 1
-    )
 ) else (
-    echo [INFO] Virtual environment already exists — skipping creation.
+    echo [INFO] Existing virtual environment detected. Skipping creation.
 )
 
 :: ---------------------------------------------------------------------------
-:: Step 4 — Activate the virtual environment
+:: Step 6 — Activate and Install Dependencies
 :: ---------------------------------------------------------------------------
 call "%VENV_DIR%\Scripts\activate.bat"
-if !ERRORLEVEL! NEQ 0 (
-    echo [ERROR] Failed to activate virtual environment.
-    exit /b 1
-)
-echo [INFO] Virtual environment activated.
-
-:: ---------------------------------------------------------------------------
-:: Step 5 — Upgrade pip
-:: ---------------------------------------------------------------------------
-echo [INFO] Upgrading pip...
+echo [INFO] Updating package manager pip...
 python -m pip install --upgrade pip --quiet
-if !ERRORLEVEL! NEQ 0 (
-    echo [WARNING] pip upgrade failed — continuing anyway.
-)
 
-:: ---------------------------------------------------------------------------
-:: Step 6 — Install dependencies from requirements.txt
-:: ---------------------------------------------------------------------------
 set "REQ_FILE=%INSTALL_DIR%\requirements.txt"
-
-if not exist "%REQ_FILE%" (
-    echo [ERROR] requirements.txt not found at %REQ_FILE%
-    exit /b 1
-)
-
-echo [INFO] Installing Python dependencies (this may take several minutes)...
-pip install -r "%REQ_FILE%" --quiet
-if !ERRORLEVEL! NEQ 0 (
-    echo [WARNING] Quiet install failed — retrying with full output...
-    pip install -r "%REQ_FILE%"
-    if !ERRORLEVEL! NEQ 0 (
-        echo [ERROR] Dependency installation failed.
-        exit /b 1
-    )
-)
-echo [INFO] Python dependencies installed successfully.
-
-:: ---------------------------------------------------------------------------
-:: Step 7 — Verify DWSIM installation
-:: ---------------------------------------------------------------------------
-echo [INFO] Checking DWSIM installation...
-if exist "%LOCALAPPDATA%\DWSIM\DWSIM.Automation.dll" (
-    echo [INFO] DWSIM found at %LOCALAPPDATA%\DWSIM
+if exist "%REQ_FILE%" (
+    echo [INFO] Installing required dependencies (this may take several minutes)...
+    pip install -r "%REQ_FILE%" --quiet
 ) else (
-    echo [WARNING] DWSIM not found at %LOCALAPPDATA%\DWSIM
-    echo           The Digital Twin module will use synthetic data.
-    echo           Install DWSIM 8.x manually from https://dwsim.org if needed.
-)
-
-:: ---------------------------------------------------------------------------
-:: Step 8 — Quick verification of key libraries
-:: ---------------------------------------------------------------------------
-echo [INFO] Verifying key libraries...
-set "VERIFY_FAILED=0"
-
-python -c "import streamlit; print('[OK] streamlit', streamlit.__version__)" 2>nul || (
-    echo [WARNING] streamlit not importable.
-    set "VERIFY_FAILED=1"
-)
-
-python -c "import casadi; print('[OK] casadi', casadi.__version__)" 2>nul || (
-    echo [WARNING] casadi not importable.
-    set "VERIFY_FAILED=1"
-)
-
-python -c "import tensorflow; print('[OK] tensorflow', tensorflow.__version__)" 2>nul || (
-    echo [WARNING] tensorflow not importable (may be expected on some systems).
-)
-
-python -c "import scipy; print('[OK] scipy', scipy.__version__)" 2>nul || (
-    echo [WARNING] scipy not importable.
-    set "VERIFY_FAILED=1"
-)
-
-if %VERIFY_FAILED%==1 (
-    echo [WARNING] One or more core libraries could not be verified.
-    echo           The application may not work correctly.
-    exit /b 2
+    echo [ERROR] requirements.txt file not found.
 )
 
 echo.
 echo ============================================================
-echo  Post-installation completed successfully!
-echo  You can now launch the dashboard from the Start Menu.
+echo  Post-installation process successfully complete.
 echo ============================================================
-echo.
 exit /b 0

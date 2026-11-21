@@ -4,6 +4,12 @@ import sys
 
 # --- Añadir carpetas relevantes al path (Ajusta según tu estructura) ---
 script_dir = os.path.dirname(os.path.abspath(__file__))
+
+# --- Path resolution for resources (images, data, etc.) ---
+# Change to the script directory to resolve relative paths correctly
+# This is critical for when the app is installed or run from different locations
+os.chdir(script_dir)
+
 # sys.path.append(os.path.dirname(script_dir))
 # sys.path.append(os.path.join(script_dir, 'Body'))
 # sys.path.append(os.path.join(script_dir, 'Utils'))
@@ -13,6 +19,12 @@ try:
     from Utils.kinetics import mu_monod, mu_sigmoidal, mu_completa, mu_fermentacion
 except ImportError:
     pass
+
+# --- Import LLM UI Component ---
+try:
+    from Utils.llm_ui_component import render_llm_sidebar
+except ImportError:
+    render_llm_sidebar = None  # Fallback if LLM component is not available
 
 # 1. Define la NUEVA estructura del menú jerárquico
 # --- MODIFICACIÓN AQUÍ ---
@@ -32,12 +44,6 @@ menu_structure = {
 
 def main():
     st.set_page_config(page_title="Bioprocess Modeling", layout="wide")
-
-    try:
-        from Utils.update_checker import show_update_banner
-        show_update_banner()
-    except Exception:
-        pass  # Never let update checker crash the dashboard
 
     # --- Navegación en la Barra Lateral (sin cambios necesarios aquí) ---
     st.sidebar.title("Main Navigation")
@@ -83,6 +89,13 @@ def main():
 
     # --- Fin Navegación ---
 
+    # --- Add LLM AI Guide Sidebar Component ---
+    if render_llm_sidebar is not None:
+        try:
+            render_llm_sidebar(selected_page)
+        except Exception as e:
+            # Silent fallback - don't break the app if LLM component fails
+            st.sidebar.caption(f"⚠️ AI Guide no disponible: {str(e)[:50]}")
 
     # --- Carga de la Página Seleccionada (AÑADIR NUEVAS PÁGINAS DE CONTROL) ---
     st.subheader(f"Selected Page: {selected_page}")

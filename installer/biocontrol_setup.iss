@@ -3,15 +3,17 @@
 ; =============================================================================
 ; Prerequisites:
 ;   - Inno Setup 6.x  (https://jrsoftware.org/isinfo.php)
-;   - installer\dependencies\python-3.10.9-amd64.exe  (download separately)
-;   - installer\dependencies\DWSIM\*                  (copy from DWSIM install)
+;   - installer\dependencies\python-3.10.9-amd64.exe      (download separately)
+;   - installer\dependencies\dotnet-sdk-8.0.x-win-x64.exe (download separately)
+;   - installer\dependencies\OllamaSetup.exe              (download separately)
+;   - installer\dependencies\DWSIM\* (copy from DWSIM install)
 ; Compile:
-;   iscc /DAppVersion=1.0.0 biocontrol_setup.iss
+;   iscc /DAppVersion=1.0.4 biocontrol_setup.iss
 ; =============================================================================
 
 #define AppName        "Biocontrol Dashboard"
-#define AppVersion     "1.0.0"
-#define AppPublisher   "César Augusto García Echeverry"
+#define AppVersion     "1.0.4"
+#define AppPublisher   "Cesar Augusto Garcia Echeverry"
 #define AppURL         "https://github.com/CesarGarech/Biocontrol_modeling_project"
 #define AppExeName     "run_dashboard.bat"
 
@@ -23,57 +25,46 @@ AppPublisher={#AppPublisher}
 AppPublisherURL={#AppURL}
 AppSupportURL={#AppURL}
 AppUpdatesURL={#AppURL}
-DefaultDirName={autopf}\BiocontrolDashboard
+DefaultDirName={pf}\BiocontrolDashboard
 DefaultGroupName={#AppName}
 AllowNoIcons=yes
-; Require 64-bit Windows 10 or later
 ArchitecturesAllowed=x64
 ArchitecturesInstallIn64BitMode=x64
 MinVersion=10.0.17763
-; Require admin privileges so Python can be installed system-wide
 PrivilegesRequired=admin
 OutputDir=Output
 OutputBaseFilename=BiocontrolDashboard-Setup-v{#AppVersion}
 Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern
-; Icon for the installer window
-; SetupIconFile=..\Images\icon.ico
-
-; Uninstaller settings
-UninstallDisplayIcon={app}\run_dashboard.bat
-UninstallDisplayName={#AppName}
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
-Name: "spanish"; MessagesFile: "compiler:Languages\Spanish.isl"
 
 [CustomMessages]
-english.WelcomeLabel2=This wizard will install [name/ver] on your computer.%n%nThe following components will be installed automatically:%n  - Python 3.10.9 (if not already present)%n  - DWSIM process simulator%n  - All required Python libraries (Streamlit, TensorFlow, CasADi, etc.)%n%nThis may take several minutes depending on your internet connection.%nClick Next to continue.
-spanish.WelcomeLabel2=Este asistente instalará [name/ver] en su computador.%n%nSe instalarán automáticamente los siguientes componentes:%n  - Python 3.10.9 (si no está instalado)%n  - Simulador de procesos DWSIM%n  - Todas las librerías Python necesarias (Streamlit, TensorFlow, CasADi, etc.)%n%nEsto puede tardar varios minutos dependiendo de su conexión a internet.%nHaga clic en Siguiente para continuar.
-
-english.InstallingLibraries=Installing Python libraries, please wait...
-spanish.InstallingLibraries=Instalando librerías Python, por favor espere...
+english.WelcomeLabel2=This wizard will install [name/ver] on your computer.%n%nThe following components will be installed automatically:%n  - .NET Runtime 8.0 or higher%n  - Python 3.10.x%n  - DWSIM process simulator%n  - Ollama (Local LLM engine)%n  - All required Python libraries%n%nClick Next to continue.
+english.InstallingLibraries=Installing Python libraries and starting services, please wait...
 
 [Tasks]
 Name: "desktopicon";     Description: "{cm:CreateDesktopIcon}";          GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 Name: "launchafterdone"; Description: "Launch Biocontrol Dashboard now";  GroupDescription: "After installation:";  Flags: unchecked
 
 [Files]
-; -------------------------------------------------------------------------
-; Python 3.10.9 installer — extracted to {tmp}, deleted after installation
-; -------------------------------------------------------------------------
+; .NET Runtime 8.0 installer
+Source: "..\dependencies\dotnet-sdk-8.0.419-win-x64.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall; Check: not IsDotNet8OrHigherInstalled
+
+; Python 3.10.9 installer
 Source: "..\dependencies\python-3.10.9-amd64.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall; Check: not IsPython310Installed
 
-; -------------------------------------------------------------------------
-; DWSIM files — copied recursively to {localappdata}\DWSIM
-; The Check function makes the section optional when the folder is absent
-; -------------------------------------------------------------------------
-Source: "..\dependencies\DWSIM\*"; DestDir: "{localappdata}\DWSIM"; Flags: recursesubdirs createallsubdirs ignoreversion; Check: DWSIMDependenciesExist
+; Ollama installer
+Source: "..\dependencies\OllamaSetup.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall; Check: not IsOllamaInstalled
 
-; -------------------------------------------------------------------------
+; DWSIM files - Preprocessor directive checks for folder during COMPILATION
+#if FileExists("..\dependencies\DWSIM\DWSIM.Automation.dll")
+Source: "..\dependencies\DWSIM\*"; DestDir: "{pf}\DWSIM"; Flags: recursesubdirs createallsubdirs ignoreversion
+#endif
+
 ; Project root files
-; -------------------------------------------------------------------------
 Source: "..\main.py";             DestDir: "{app}"; Flags: ignoreversion
 Source: "..\Menu.py";             DestDir: "{app}"; Flags: ignoreversion
 Source: "..\theory.py";           DestDir: "{app}"; Flags: ignoreversion
@@ -84,10 +75,9 @@ Source: "..\run_dashboard.bat";   DestDir: "{app}"; Flags: ignoreversion
 Source: "..\verify_python.bat";   DestDir: "{app}"; Flags: ignoreversion
 Source: "..\version.py";          DestDir: "{app}"; Flags: ignoreversion
 Source: "..\CHANGELOG.md";        DestDir: "{app}"; Flags: ignoreversion
+Source: "..\TROUBLESHOOTING.md";  DestDir: "{app}"; Flags: ignoreversion
 
-; -------------------------------------------------------------------------
 ; Project directories (recursive)
-; -------------------------------------------------------------------------
 Source: "..\Body\*";        DestDir: "{app}\Body";        Flags: recursesubdirs createallsubdirs ignoreversion
 Source: "..\Utils\*";       DestDir: "{app}\Utils";       Flags: recursesubdirs createallsubdirs ignoreversion
 Source: "..\Data\*";        DestDir: "{app}\Data";        Flags: recursesubdirs createallsubdirs ignoreversion
@@ -97,22 +87,17 @@ Source: "..\References\*";  DestDir: "{app}\References";  Flags: recursesubdirs 
 Source: "..\Examples\*";    DestDir: "{app}\Examples";    Flags: recursesubdirs createallsubdirs ignoreversion
 Source: "..\test_data\*";   DestDir: "{app}\test_data";   Flags: recursesubdirs createallsubdirs ignoreversion
 
-; -------------------------------------------------------------------------
-; Post-install batch script — deleted after it runs
-; -------------------------------------------------------------------------
+; Post-install batch script
 Source: "post_install.bat"; DestDir: "{app}"; Flags: ignoreversion deleteafterinstall
 
 [Icons]
-; Start Menu shortcut
-Name: "{group}\{#AppName}";           Filename: "{app}\run_dashboard.bat"; WorkingDir: "{app}"
+Name: "{group}\{#AppName}";            Filename: "{app}\run_dashboard.bat"; WorkingDir: "{app}"
 Name: "{group}\Uninstall {#AppName}"; Filename: "{uninstallexe}"
-
-; Desktop shortcut (optional task)
-Name: "{autodesktop}\{#AppName}"; Filename: "{app}\run_dashboard.bat"; WorkingDir: "{app}"; Tasks: desktopicon
+Name: "{autodesktop}\{#AppName}";      Filename: "{app}\run_dashboard.bat"; WorkingDir: "{app}"; Tasks: desktopicon
+; DWSIM Desktop Shortcut
+Name: "{autodesktop}\DWSIM";          Filename: "{pf}\DWSIM\DWSIM.exe"; WorkingDir: "{pf}\DWSIM"; Tasks: desktopicon
 
 [Run]
-; Step 1 — Install Python silently (handled in CurStepChanged via Code section)
-; Step 2 — Run post_install.bat to create venv + install libraries
 Filename: "{app}\post_install.bat"; \
     Description: "{cm:InstallingLibraries}"; \
     Parameters: """{app}"""; \
@@ -120,7 +105,6 @@ Filename: "{app}\post_install.bat"; \
     Flags: runhidden waituntilterminated; \
     StatusMsg: "{cm:InstallingLibraries}"
 
-; Step 3 — Optionally launch the dashboard when the user checks the task
 Filename: "{app}\run_dashboard.bat"; \
     Description: "Launch {#AppName}"; \
     WorkingDir: "{app}"; \
@@ -128,168 +112,113 @@ Filename: "{app}\run_dashboard.bat"; \
     Tasks: launchafterdone
 
 [UninstallDelete]
-Type: filesandordirs; Name: "{app}\.venv"
+Type: filesandordirs; Name: "{localappdata}\BiocontrolDashboard\.venv"
+Type: filesandordirs; Name: "{localappdata}\BiocontrolDashboard"
 Type: filesandordirs; Name: "{app}\__pycache__"
 Type: filesandordirs; Name: "{app}\Output"
 
-; =============================================================================
-; Pascal Script (Code section)
-; =============================================================================
 [Code]
 
-// ---------------------------------------------------------------------------
-// IsPython310Installed
-// Checks HKLM and HKCU for any Python 3.10.x installation.
-// ---------------------------------------------------------------------------
-function IsPython310Installed: Boolean;
+function IsDotNet8OrHigherInstalled: Boolean;
 var
-  SubKey: String;
-  InstalledPath: String;
+  Versions: TArrayOfString;
+  I, MajorVersion, PosDot: Integer;
+  BaseKey: String;
 begin
   Result := False;
+  BaseKey := 'SOFTWARE\dotnet\Setup\InstalledVersions\x64\sharedfx\Microsoft.WindowsDesktop.App';
+  if RegGetSubkeyNames(HKLM, BaseKey, Versions) then
+  begin
+    for I := 0 to GetArrayLength(Versions) - 1 do
+    begin
+      PosDot := Pos('.', Versions[I]);
+      if PosDot > 0 then
+      begin
+        MajorVersion := StrToIntDef(Copy(Versions[I], 1, PosDot - 1), 0);
+        if MajorVersion >= 8 then begin Result := True; Exit; end;
+      end;
+    end;
+  end;
+  BaseKey := 'SOFTWARE\WOW6432Node\dotnet\Setup\InstalledVersions\x64\sharedfx\Microsoft.WindowsDesktop.App';
+  if RegGetSubkeyNames(HKLM, BaseKey, Versions) then
+  begin
+    for I := 0 to GetArrayLength(Versions) - 1 do
+    begin
+      PosDot := Pos('.', Versions[I]);
+      if PosDot > 0 then
+      begin
+        MajorVersion := StrToIntDef(Copy(Versions[I], 1, PosDot - 1), 0);
+        if MajorVersion >= 8 then begin Result := True; Exit; end;
+      end;
+    end;
+  end;
+end;
 
-  // Check system-wide install (HKLM)
+procedure InstallDotNet;
+var InstallerPath: String;
+ResultCode: Integer;
+begin
+  if IsDotNet8OrHigherInstalled then Exit;
+  InstallerPath := ExpandConstant('{tmp}\dotnet-sdk-8.0.419-win-x64.exe');
+  if FileExists(InstallerPath) then
+    Exec(InstallerPath, '/install /quiet /norestart', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+end;
+
+function IsPython310Installed: Boolean;
+var SubKey, InstalledPath: String;
+begin
+  Result := False;
   SubKey := 'SOFTWARE\Python\PythonCore\3.10\InstallPath';
-  if RegQueryStringValue(HKLM, SubKey, '', InstalledPath) then
-  begin
-    if InstalledPath <> '' then
-    begin
-      Result := True;
-      Exit;
-    end;
-  end;
-
-  // Check per-user install (HKCU)
-  if RegQueryStringValue(HKCU, SubKey, '', InstalledPath) then
-  begin
-    if InstalledPath <> '' then
-    begin
-      Result := True;
-      Exit;
-    end;
-  end;
-
-  // Also check the 64-bit registry hive explicitly
+  if RegQueryStringValue(HKLM, SubKey, '', InstalledPath) and (InstalledPath <> '') then begin Result := True; Exit; end;
+  if RegQueryStringValue(HKCU, SubKey, '', InstalledPath) and (InstalledPath <> '') then begin Result := True; Exit; end;
   SubKey := 'SOFTWARE\WOW6432Node\Python\PythonCore\3.10\InstallPath';
-  if RegQueryStringValue(HKLM, SubKey, '', InstalledPath) then
-  begin
-    if InstalledPath <> '' then
-    begin
-      Result := True;
-      Exit;
-    end;
-  end;
+  if RegQueryStringValue(HKLM, SubKey, '', InstalledPath) and (InstalledPath <> '') then begin Result := True; Exit; end;
 end;
 
-// ---------------------------------------------------------------------------
-// InstallPython
-// Runs the bundled Python 3.10.9 installer silently.
-// Skips automatically when Python 3.10 is already installed.
-// ---------------------------------------------------------------------------
 procedure InstallPython;
-var
-  InstallerPath: String;
-  ResultCode: Integer;
+var InstallerPath: String; ResultCode: Integer;
 begin
-  if IsPython310Installed then
-  begin
-    Log('Python 3.10 already installed — skipping.');
-    Exit;
-  end;
-
+  if IsPython310Installed then Exit;
   InstallerPath := ExpandConstant('{tmp}\python-3.10.9-amd64.exe');
-  Log('Installing Python 3.10.9 from: ' + InstallerPath);
-
-  if not FileExists(InstallerPath) then
-  begin
-    MsgBox('Python 3.10.9 installer not found at:' + #13#10 + InstallerPath + #13#10#13#10 +
-           'Please ensure the installer was bundled correctly.', mbError, MB_OK);
-    Exit;
-  end;
-
-  if not Exec(InstallerPath,
-              '/quiet InstallAllUsers=1 PrependPath=1 Include_pip=1 Include_test=0',
-              '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
-  begin
-    MsgBox('Python 3.10.9 installation failed with code: ' + IntToStr(ResultCode), mbError, MB_OK);
-  end
-  else
-  begin
-    Log('Python 3.10.9 installed successfully (exit code ' + IntToStr(ResultCode) + ').');
-  end;
+  if FileExists(InstallerPath) then
+    Exec(InstallerPath, '/passive InstallAllUsers=1 TargetDir="' + ExpandConstant('{pf}\Python310') + '" PrependPath=1 Include_pip=1 Include_test=0', '', SW_SHOW, ewWaitUntilTerminated, ResultCode);
 end;
 
 // ---------------------------------------------------------------------------
-// DWSIMDependenciesExist
-// Returns True when the bundled DWSIM folder is present.
-// This is used as a [Files] Check function so the DWSIM copy is skipped
-// gracefully when the installer was built without bundling DWSIM.
+// Ollama Installation Logic
 // ---------------------------------------------------------------------------
-function DWSIMDependenciesExist: Boolean;
+function IsOllamaInstalled: Boolean;
 begin
-  Result := DirExists(ExpandConstant('{src}\..\dependencies\DWSIM'));
+  // Standard Ollama installation path
+  Result := FileExists(ExpandConstant('{localappdata}\Programs\Ollama\ollama.exe'));
 end;
 
-// ---------------------------------------------------------------------------
-// UpdateDWSIMPath
-// Reads {app}\Simulation\config.py and replaces the hard-coded DWSIM path
-// with the actual {localappdata}\DWSIM path used on the target machine.
-// ---------------------------------------------------------------------------
-procedure UpdateDWSIMPath;
-var
-  ConfigFile: String;
-  FileContentAnsi: AnsiString;
-  FileContent: String;
-  OldPath: String;
-  NewPath: String;
+procedure InstallOllama;
+var InstallerPath: String; ResultCode: Integer;
 begin
-  ConfigFile := ExpandConstant('{app}\Simulation\config.py');
-
-  if not FileExists(ConfigFile) then
+  if IsOllamaInstalled then
   begin
-    Log('config.py not found — skipping DWSIM path update.');
+    Log('Ollama is already installed - skipping.');
     Exit;
   end;
 
-  // Cargar como AnsiString
-  if not LoadStringFromFile(ConfigFile, FileContentAnsi) then
+  InstallerPath := ExpandConstant('{tmp}\OllamaSetup.exe');
+  Log('Installing Ollama from: ' + InstallerPath);
+  if FileExists(InstallerPath) then
   begin
-    Log('Could not read config.py — skipping DWSIM path update.');
-    Exit;
+    // Ollama installation is usually silent by default with /SILENT
+    Exec(InstallerPath, '/SILENT', '', SW_SHOW, ewWaitUntilTerminated, ResultCode);
   end;
-
-  // Convertir a String normal para modificarlo
-  FileContent := String(FileContentAnsi);
-
-  OldPath := 'C:\\Users\\cesar\\AppData\\Local\\DWSIM\\';
-  NewPath := ExpandConstant('{localappdata}') + '\DWSIM\';
-  StringChangeEx(NewPath, '\', '\\', True);
-  StringChangeEx(FileContent, OldPath, NewPath, True);
-
-  // Volver a convertir a AnsiString para guardarlo
-  FileContentAnsi := AnsiString(FileContent);
-
-  if not SaveStringToFile(ConfigFile, FileContentAnsi, False) then
-    Log('Could not write updated config.py — DWSIM path NOT updated.')
-  else
-    Log('config.py updated: DWSIM_INSTALL_PATH set to ' + NewPath);
 end;
-// ---------------------------------------------------------------------------
-// CurStepChanged event hook
-// Installs Python before files are copied, and updates config.py after.
-// ---------------------------------------------------------------------------
+
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   case CurStep of
-    ssInstall:
-      begin
-        // Install Python before copying files
-        InstallPython;
-      end;
     ssPostInstall:
       begin
-        // Update the DWSIM path in config.py after all files are in place
-        UpdateDWSIMPath;
+        InstallDotNet;
+        InstallPython;
+        InstallOllama;
       end;
   end;
 end;

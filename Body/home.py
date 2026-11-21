@@ -5,13 +5,13 @@ import streamlit as st
 def home_page():
     col1, col2, col3 = st.columns(3)
     with col1:
-        st.image("images/Batch.png", use_container_width=True)
+        st.image("Images/Batch.png", use_container_width=True)
         st.caption("**Figure 1:** Batch Reactor")
     with col2:
-        st.image("images/fed_batch.png", use_container_width=True)
+        st.image("Images/fed_batch.png", use_container_width=True)
         st.caption("**Figure 2:** Fed-Batch Reactor")
     with col3:
-        st.image("images/continous.png", use_container_width=True)
+        st.image("Images/continous.png", use_container_width=True)
         st.caption("**Figure 3:** Continuous Reactor")
 
     st.markdown("""
@@ -23,6 +23,32 @@ def home_page():
         (**Bailey & Ollis, 1986; Shuler & Kargi, 2002**), classical process control 
         (**Smith & Corripio, 2005; Stephanopoulos, 1984**), and advanced control techniques 
         (**Camacho & Bordons, 2007; Rawlings et al., 2017**).
+        """)
+
+    with st.expander("🤖 NEW: AI Guide Assistant (Beta) - Now Available!"):
+        st.markdown("""
+        The **AI Guide** is now integrated! Find it in the sidebar (🤖 AI Guide section).
+        
+        **What it does:**
+        - 📖 Explains equations and mathematical models
+        - 🧮 Describes simulation and control methods
+        - 📊 Suggests typical parameter ranges from literature
+        - 📚 Recommends relevant academic references
+        
+        **How to use it:**
+        1. Install Ollama: `curl -fsSL https://ollama.com/install.sh | sh`
+        2. Download a model: `ollama pull llama3.1:8b`
+        3. Start server: `ollama serve`
+        4. Enable in sidebar: Check "Activar Asistente IA"
+        5. Ask questions or use quick action buttons!
+        
+        **Features:**
+        - ✅ Free and runs locally (no API costs)
+        - ✅ Curated academic references only
+        - ✅ Works offline after model download
+        - ✅ App works normally even if Ollama is unavailable
+        
+        See the [README](https://github.com/CesarGarech/Biocontrol_modeling_project#-ai-guide-llm-assistant-ollama-based) for detailed setup instructions.
         """)
 
     st.markdown("---") # Visual separator
@@ -667,9 +693,9 @@ def home_page():
 # To be able to run this page individually if necessary
 if __name__ == "__main__":
     import os
-    # (Code to create dummy images without changes)
-    if not os.path.exists("images"): os.makedirs("images")
-    dummy_files = ["images/Batch.png", "images/fed_batch.png", "images/continous.png"]
+    # (Code to create dummy Images without changes)
+    if not os.path.exists("Images"): os.makedirs("Images")
+    dummy_files = ["Images/Batch.png", "Images/fed_batch.png", "Images/continous.png"]
     for f_path in dummy_files:
         if not os.path.exists(f_path):
             try:

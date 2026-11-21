@@ -658,7 +658,7 @@ def simulacion_dwsim_page():
     p1.metric("Condenser type",       r.get("condenser_type","—"))
     p2.metric("Theoretical stages",   f"{r['n_stages']:.0f}")
     p3.metric("N_min (Fenske)",        f"{r.get('n_min',0):.1f}")
-    p4.metric("Feed tray (from top)",  f"{r['feed_tray']}")
+    p4.metric("Feed tray",  f"{r['feed_tray']:.2f}")
     p5.metric("Column height",         f"{r.get('column_height_m',0):.1f} m")
     p6.metric("Stage/tray height",     f"{r.get('tray_height_m',0):.2f} m")
 
@@ -686,7 +686,7 @@ def simulacion_dwsim_page():
         "R / R_min (β)":                f"{r['rr_multiplier']:.3f}×",
         "N_min — Fenske":               f"{r.get('n_min',0):.1f}",
         "Theoretical stages N":         f"{r['n_stages']:.0f}",
-        "Feed tray (from top)":         f"{r['feed_tray']}",
+        "Feed tray":         f"{r['feed_tray']:.2f}",
         "Stage height (m)":             f"{r.get('tray_height_m',0):.2f}",
         "Column height (m)":            f"{r.get('column_height_m',0):.1f}",
         "Condenser type":               r.get("condenser_type","—"),
@@ -706,7 +706,7 @@ def simulacion_dwsim_page():
     m4.metric("EtOH recovery", f"{min(r['ethanol_recovery'],100.0):.1f}%")
     m5,m6,m7,m8 = st.columns(4)
     m5.metric("Stages N",        f"{r['n_stages']:.0f}")
-    m6.metric("Feed tray",       f"{r['feed_tray']}")
+    m6.metric("Feed tray",       f"{r['feed_tray']:.2f}")
     m7.metric("Column height",   f"{r.get('column_height_m',0):.1f} m")
     m8.metric("q-parameter",     f"{r.get('q',0):.3f}",
               help="1=sat.liq | >1=subcooled | <1=part.vapour")
@@ -763,4 +763,3 @@ def simulacion_dwsim_page():
         st.markdown("**Kirkbride feed tray:**")
         st.latex(r"\left(\frac{N_{rect}}{N_{strip}}\right)^2"
                  r"=\frac{z_{HK}}{z_{LK}}\left(\frac{x_{B,LK}}{x_{D,HK}}\right)^2\frac{B}{D}")
-
