@@ -140,7 +140,7 @@ def study_reflux_ratio(
                 q_reb = (
                     abs(dwsim.get_equipment_property(
                         config.TAG_COLUMN, "DutyReboiler"
-                    )) / 1000  # W → kW
+                    ))
                 )
 
                 results.append({

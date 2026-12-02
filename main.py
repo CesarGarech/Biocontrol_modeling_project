@@ -39,7 +39,10 @@ menu_structure = {
         "Regulatory": ["Identification (pH)","Temperature", "pH", "Oxygen", "Cascade-Oxygen", "On-Off Feeding"],
         "Advanced": ["RTO", "RTO Ferm", "NMPC", "LMPC", "EKF-NMPC", "Fuzzy Control"]
     },
-    "🏭 Digital Twin": ["DWSIM Simulation", "Data Analysis"]
+    "🏭 Digital Twin": {
+        "Distillation Column": ["DWSIM Simulation", "Data Analysis", "ML Prediction"],
+        "Bioreactor": ["Bioreactor Simulation", "Bioreactor Data Analysis"]
+    }
 }
 
 def main():
@@ -193,6 +196,18 @@ def main():
         elif selected_page == "Data Analysis":
             from Body.digital_twin.analisis_datos import analisis_datos_page
             analisis_datos_page()
+
+        elif selected_page == "ML Prediction":
+            from Body.digital_twin.ml_prediction import ml_prediction_page
+            ml_prediction_page()
+
+        elif selected_page == "Bioreactor Simulation":
+            from Body.digital_twin.bioreactor.simulacion_bioreactor import simulacion_bioreactor_page
+            simulacion_bioreactor_page()
+
+        elif selected_page == "Bioreactor Data Analysis":
+            from Body.digital_twin.bioreactor.analisis_datos_bioreactor import analisis_datos_bioreactor_page
+            analisis_datos_bioreactor_page()
 
         else:
             st.warning(f"'{selected_page}' page selected, but no specific loader found. Displaying Home.")

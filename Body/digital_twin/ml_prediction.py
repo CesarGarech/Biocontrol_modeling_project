@@ -8,6 +8,7 @@ Interactive ML pipeline for predicting ethanol composition in the distillate:
   - Compares model performance with visualizations
   - Shows Plant vs Model prediction comparison for the best model
 """
+from __future__ import annotations
 import os
 import sys
 from typing import Optional, Dict, Any, List
@@ -698,7 +699,7 @@ def ml_prediction_page():
                 st.success("✅ DWSIM available for comparison")
     
     # ── Check if data is available ───────────────────────────────────────────
-    if "da_df_raw" not in st.session_state:
+    if "da__df_raw" not in st.session_state:
         st.warning("""
         ⚠️ **No data available!**
         
@@ -713,7 +714,7 @@ def ml_prediction_page():
     if st.button("🔄 Prepare Training Data", key="btn_prepare"):
         with st.spinner("Preparing data for ML training..."):
             # Get raw data from Data Analysis Step 1
-            df_raw = st.session_state["da_df_raw"].copy()
+            df_raw = st.session_state["da__df_raw"].copy()
             
             # Generate ethanol composition (target variable)
             df_ml = _generate_ethanol_composition(df_raw, seed=random_state)
