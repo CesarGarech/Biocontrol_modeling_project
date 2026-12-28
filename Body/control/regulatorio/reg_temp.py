@@ -19,12 +19,12 @@ def regulatorio_temperatura_page():
     st.markdown("""
     This page simulates a closed-loop temperature control system 
     for a bioreactor. The system consists of:
-    * **Process (Bioreactor):** Modeled as a first-order system.
-    * **Final Control Element (Valve):** Modeled as a first-order system.
-    * **Temperature Sensor:** Modeled as a first-order system.
-    * **Controller:** A Proportional-Integral-Derivative (PID) controller.
+- **Process (Bioreactor):** Modeled as a first-order system.
+- **Final Control Element (Valve):** Modeled as a first-order system.
+- **Temperature Sensor:** Modeled as a first-order system.
+- **Controller:** A Proportional-Integral-Derivative (PID) controller.
 
-    You can modify the parameters of each component andthe controller
+    You can modify the parameters of each component and the controller
     to observe how they affect the system's response to a change
     in the temperature setpoint (desired value).
     """)
@@ -49,6 +49,9 @@ def regulatorio_temperatura_page():
 
     st.latex(r'T(s) = \frac{C(s)G_{total}(s)}{1 + C(s)G_{total}(s)}')
     st.caption("Closed-Loop System (with unit feedback after the sensor)")
+
+    st.latex(r'T_{MV}(s) = \frac{C(s)G_v(s)}{1 + C(s)G_{total}(s)}')
+    st.caption("Closed-Loop Transfer Function for the Manipulated Variable (Valve Output)")
     st.markdown("---")
 
     # --- Entradas del Usuario en la Barra Lateral ---
@@ -94,19 +97,21 @@ def regulatorio_temperatura_page():
 
             # 2. Definir controlador PID --- ¡CORRECCIÓN AQUÍ! ---
             # C(s) = Kp + Ki/s + Kd*s = (Kd*s^2 + Kp*s + Ki) / s
-            C_pid = control.tf([Kd_pid, Kp_pid, Ki_pid], [1, 0])
-            # Simplificar la FT resultante si Ki y Kd son cero
             if Ki_pid == 0 and Kd_pid == 0:
-                 C_pid = Kp_pid # Si es solo P, es una ganancia simple
+                C_pid = Kp_pid # Si es solo P, es una ganancia simple
+            elif Ki_pid == 0:
+                C_pid = control.tf([Kd_pid, Kp_pid], [1]) # PD sin polo/cero redundante en s=0
+            else:
+                C_pid = control.tf([Kd_pid, Kp_pid, Ki_pid], [1, 0])
 
             st.write("Controller C(s):")
             st.text(str(C_pid)) # Mostrar la FT del controlador
 
             # 3. Calcular lazo cerrado
             T_cerrado = control.feedback(C_pid * G_total, 1)
+            T_mv = control.feedback(C_pid * Gv, Gp * Gs) # Lazo cerrado para la Variable Manipulada (MV)
             st.write("Closed-Loop Transfer Function T(s):")
             st.text(str(T_cerrado))
-
 
             # 4. Preparar simulación
             num_points = int(t_final * 5) + 1
@@ -117,6 +122,7 @@ def regulatorio_temperatura_page():
             # 5. Simular respuesta
             st.write(f"Simulating response from t = 0 to {t_final} s...")
             T, yout = control.forced_response(T_cerrado, T=t, U=setpoint)
+            _, mv_out = control.forced_response(T_mv, T=t, U=setpoint)
             st.write("Simulation completed.")
 
             # 6. Graficar resultados
@@ -125,24 +131,49 @@ def regulatorio_temperatura_page():
             ax.plot(T, setpoint, 'r--', linewidth=2, label='Setpoint (°C)')
             ax.plot(T, yout, 'b-', linewidth=2, label='Controlled Temperature (°C)')
             ax.set_xlabel('Time (s)')
-            ax.set_ylabel('Temperature (°C)')
+            ax.set_ylabel('Temperature (°C)', color='b')
+            ax.tick_params(axis='y', labelcolor='b')
             ax.set_title('Bioreactor Response with PID Control')
-            ax.legend(loc='best')
             ax.grid(True)
-            min_y = min(sp_initial, sp_final, np.min(yout) if len(yout)>0 else 0)
-            max_y = max(sp_initial, sp_final, np.max(yout) if len(yout)>0 else 30)
+
+            min_y = min(sp_initial, sp_final, np.min(yout) if len(yout) > 0 else 0)
+            max_y = max(sp_initial, sp_final, np.max(yout) if len(yout) > 0 else 30)
             range_y = max(1, max_y - min_y) # Evitar rango cero
-            ax.set_ylim(bottom=min_y - range_y*0.1, top=max_y + range_y*0.1) # Ajuste dinámico de ylim
+            ax.set_ylim(bottom=min_y - range_y * 0.1, top=max_y + range_y * 0.1) # Ajuste dinámico de ylim
             ax.set_xlim(0, t_final)
+
+            # Eje secundario para la Variable Manipulada (MV)
+            ax2 = ax.twinx()
+            ax2.plot(T, mv_out, 'g-.', linewidth=2, label='Manipulated Variable (MV)')
+            ax2.set_ylabel('Manipulated Variable (MV)', color='g')
+            ax2.tick_params(axis='y', labelcolor='g')
+
+            min_mv = np.min(mv_out) if len(mv_out) > 0 else 0
+            max_mv = np.max(mv_out) if len(mv_out) > 0 else 1
+            range_mv = max(1e-3, max_mv - min_mv) # Evitar rango cero
+            ax2.set_ylim(bottom=min_mv - range_mv * 0.1, top=max_mv + range_mv * 0.1)
+
+            # Combinar leyendas de ambos ejes
+            lines_1, labels_1 = ax.get_legend_handles_labels()
+            lines_2, labels_2 = ax2.get_legend_handles_labels()
+            ax.legend(lines_1 + lines_2, labels_1 + labels_2, loc='best')
+
+            fig.tight_layout()
             st.pyplot(fig)
 
             # 7. Mostrar tabla de resultados (opcional)
-            df_results = pd.DataFrame({'Time (s)': T, 'Setpoint (°C)': setpoint, 'Temperature (°C)': yout})
+            df_results = pd.DataFrame({
+                'Time (s)': T,
+                'Setpoint (°C)': setpoint,
+                'Temperature (°C)': yout,
+                'Manipulated Variable (MV)': mv_out
+            })
             with st.expander("View simulation data"):
                 st.dataframe(df_results.style.format({
                     'Time (s)': '{:.1f}',
                     'Setpoint (°C)': '{:.2f}',
-                    'Temperature (°C)': '{:.3f}'
+                    'Temperature (°C)': '{:.3f}',
+                    'Manipulated Variable (MV)': '{:.3f}'
                 }))
 
         except Exception as e:
